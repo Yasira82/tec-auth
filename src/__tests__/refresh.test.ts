@@ -42,8 +42,9 @@ describe('refreshAccessToken', () => {
     expect(logoutFn).toHaveBeenCalledTimes(1);
   });
 
-  for (const status of [503, 500, 502, 429, 404]) {
-    it(`does NOT call logoutFn on ${status} — a temporary failure keeps the session`, async () => {
+  // 403 included on purpose: the rule is 401 ONLY, not «any refusal-looking status».
+  for (const status of [403, 503, 500, 502, 429, 404]) {
+    it(`does NOT call logoutFn on ${status} — only a 401 signs out`, async () => {
       mockFetch.mockResolvedValueOnce({ ok: false, status, json: async () => ({}) });
       const logoutFn = vi.fn().mockResolvedValue(undefined);
       const { refreshAccessToken } = await import('../client/refresh');
