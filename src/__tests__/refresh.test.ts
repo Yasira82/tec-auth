@@ -33,13 +33,24 @@ describe('refreshAccessToken', () => {
     expect(token).toBeNull();
   });
 
-  it('calls logoutFn on refresh failure', async () => {
-    mockFetch.mockResolvedValueOnce({ ok: false, json: async () => ({}) });
+  // C-5 (tec-core-backend REFRESH_ROTATION_DESIGN.md §5.3): sign out on a REFUSED refresh only.
+  it('calls logoutFn when the refresh is refused (401)', async () => {
+    mockFetch.mockResolvedValueOnce({ ok: false, status: 401, json: async () => ({}) });
     const logoutFn = vi.fn().mockResolvedValue(undefined);
     const { refreshAccessToken } = await import('../client/refresh');
     await refreshAccessToken(logoutFn);
     expect(logoutFn).toHaveBeenCalledTimes(1);
   });
+
+  for (const status of [503, 500, 502, 429, 404]) {
+    it(`does NOT call logoutFn on ${status} — a temporary failure keeps the session`, async () => {
+      mockFetch.mockResolvedValueOnce({ ok: false, status, json: async () => ({}) });
+      const logoutFn = vi.fn().mockResolvedValue(undefined);
+      const { refreshAccessToken } = await import('../client/refresh');
+      expect(await refreshAccessToken(logoutFn)).toBeNull();
+      expect(logoutFn).not.toHaveBeenCalled();
+    });
+  }
 
   it('returns null on network error', async () => {
     mockFetch.mockRejectedValueOnce(new Error('Network error'));
@@ -48,12 +59,12 @@ describe('refreshAccessToken', () => {
     expect(token).toBeNull();
   });
 
-  it('calls logoutFn on network error', async () => {
+  it('does NOT call logoutFn on a network error — not a refusal', async () => {
     mockFetch.mockRejectedValueOnce(new Error('Network'));
     const logoutFn = vi.fn().mockResolvedValue(undefined);
     const { refreshAccessToken } = await import('../client/refresh');
     await refreshAccessToken(logoutFn);
-    expect(logoutFn).toHaveBeenCalledTimes(1);
+    expect(logoutFn).not.toHaveBeenCalled();
   });
 });
 
@@ -138,7 +149,7 @@ describe('fetchWithAuth — logoutFn on 401 refresh failure', () => {
     const logoutFn = vi.fn().mockResolvedValue(undefined);
     mockFetch
       .mockResolvedValueOnce({ ok: false, status: 401 })
-      .mockResolvedValueOnce({ ok: false, json: async () => ({}) });
+      .mockResolvedValueOnce({ ok: false, status: 401, json: async () => ({}) });   // refresh refused
     const { fetchWithAuth } = await import('../client/refresh');
     const res = await fetchWithAuth('/api/data', {}, logoutFn);
     expect(res.status).toBe(401);

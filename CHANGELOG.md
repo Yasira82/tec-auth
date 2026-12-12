@@ -3,6 +3,15 @@
 All notable changes to `@yasser172/tec-auth` are documented here.
 This package follows semantic versioning.
 
+## [1.2.1] — 2026-12-12
+
+### Fixed
+- `refreshAccessToken(logoutFn)` / `fetchWithAuth(…, logoutFn)` call `logoutFn` on a
+  **refused** refresh only (401). A 503, any other non-OK answer, or a network error
+  returns `null` and keeps the session — a temporary failure no longer signs a person
+  out (tec-core-backend `REFRESH_ROTATION_DESIGN.md` §5.3, C-5). No app imports these
+  helpers today; this removes the trap before one does.
+
 ## [1.1.1] — 2026-06-26
 
 ### Added
