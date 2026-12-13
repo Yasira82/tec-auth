@@ -15,7 +15,8 @@ permissions:
   # this file, `publish.yml`, exactly.
   #
   # Merging to main does NOT publish. A release is a deliberate act: bump the
-  # version, merge, then run this workflow by hand.
+  # version, merge, then either publish a GitHub Release (that runs this workflow
+  # on its own) or run this workflow by hand.
 
 jobs:
   publish:
