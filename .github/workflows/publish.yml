@@ -45,21 +45,24 @@ jobs:
 
       - name: Publish
         run: |
-          # Only E404 (never published) counts as "not published". Any other failure
-          # (registry down, network) stops here — it is not a licence to publish.
-          if VIEW=$(npm view @yasser172/tec-auth version 2>&1); then
-            PUBLISHED="$VIEW"
+          # Ask npm about THIS version, not "latest": a newer release on npm must not
+          # make an already-published older version look unpublished.
+          # Only E404 means "not published"; any other answer stops the job.
+          CURRENT=$(node -p "require('./package.json').version")
+          if VIEW=$(npm view "@yasser172/tec-auth@$CURRENT" version 2>&1); then
+            if [ "$VIEW" = "$CURRENT" ]; then
+              echo "✅ Version $CURRENT already published — skipping"
+              exit 0
+            fi
+            echo "$VIEW"
+            echo "::error::npm view answered, but not with $CURRENT — cannot tell whether it is published. Not publishing."
+            exit 1
           elif echo "$VIEW" | grep -qE 'E404|404 Not Found'; then
-            PUBLISHED="none"
+            echo "Version $CURRENT is not published — proceeding"
           else
             echo "$VIEW"
-            echo "::error::npm view failed — cannot tell whether this version is already published. Not publishing."
+            echo "::error::Cannot verify whether $CURRENT is published. Not publishing."
             exit 1
-          fi
-          CURRENT=$(node -p "require('./package.json').version")
-          if [ "$PUBLISHED" = "$CURRENT" ]; then
-            echo "✅ Version $CURRENT already published — skipping"
-            exit 0
           fi
           echo "📦 Publishing @yasser172/tec-auth@$CURRENT..."
 
