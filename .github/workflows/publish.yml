@@ -1,43 +1,34 @@
 name: Publish
 
-# Publishes @yasser172/tec-auth to npm on merge to main (version-guarded),
-# on a GitHub Release, or via manual dispatch.
-# Requires repo secret NPM_TOKEN (npm automation token with publish rights).
+# Publishes @yasser172/tec-auth to npm (version-guarded) on a GitHub Release
+# or a manual dispatch — never on a merge to main.
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'src/**'
-      - 'package.json'
-      - '.github/workflows/publish.yml'
   release:
     types: [published]
   workflow_dispatch:
 
 permissions:
   contents: read
-  # NOTE: npm provenance (--provenance + id-token: write) is intentionally NOT
-  # used — this source repo is PRIVATE, and npm provenance only supports PUBLIC
-  # source repos (422 "Unsupported source repository visibility: private").
+  # Publishing uses npm Trusted Publishing (OIDC): no NPM_TOKEN. The publish job
+  # alone gets `id-token: write`, and only a manual run (or a Release) reaches it.
+  # On npmjs.com the package's Trusted Publisher must name this repository and
+  # this file, `publish.yml`, exactly.
   #
-  # This workflow DID request id-token and pass --provenance. It has not
-  # published since 2026-07-16, so the 422 was never hit: a trap armed for
-  # whoever ran the next release, who would have been staring at an
-  # authentication-shaped error that had nothing to do with the token.
-  #
-  # tec-ui and tec-sdk already carried this exact comment — they hit it and
-  # learned. This repo never back-adopted the lesson. Re-enable both only if
-  # this repo is made public.
+  # Merging to main does NOT publish. A release is a deliberate act: bump the
+  # version, merge, then run this workflow by hand.
 
 jobs:
   publish:
     name: Publish to npm
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v6
         with:
-          node-version: '20'
+          node-version: '24'
           registry-url: 'https://registry.npmjs.org'
 
       - run: npm install --legacy-peer-deps
@@ -46,6 +37,10 @@ jobs:
       - run: npm run typecheck
       - run: npm run test
       - run: npm run build   # also runs via prepublishOnly safety net
+
+      # Trusted Publishing needs npm >= 11.5.1.
+      - name: npm for Trusted Publishing
+        run: npm install -g npm@^11.5.1 && npm --version
 
       - name: Publish
         run: |
@@ -57,27 +52,18 @@ jobs:
           fi
           echo "📦 Publishing @yasser172/tec-auth@$CURRENT..."
 
-          # Publish, and if it fails, say what the failure actually means.
-          #
-          # NPM_TOKEN expires — 2026-11-25 is the LONGEST npm will issue, not a
-          # date anyone chose, so this recurs by design. When it lapsed in
-          # August 2026 npm answered `E404`, and on a SCOPED package E404 means
-          # NOT AUTHENTICATED, not "no such package". An hour went into looking
-          # for a package that was never missing.
-          #
-          # The fix for that hour is not detecting sooner — CI already goes red
-          # in a minute. It is that the error should not send you the wrong way.
+          # Publish through npm Trusted Publishing (OIDC — no stored token).
+          # On a SCOPED package, E404 means NOT AUTHENTICATED, not "no such
+          # package": here that is a Trusted Publisher mismatch, not a token.
           if ! OUTPUT=$(npm publish --access public 2>&1); then
             echo "$OUTPUT"
-            if echo "$OUTPUT" | grep -qiE 'E404|404 Not Found'; then
+            if echo "$OUTPUT" | grep -qiE 'E404|404 Not Found|ENEEDAUTH'; then
               echo ""
-              echo "::error title=Read this before debugging::E404 on a SCOPED package means NOT AUTHENTICATED, not 'package missing'."
-              echo "  The package exists. NPM_TOKEN is expired, revoked, or absent."
-              echo "  Issue a new npm token and update the NPM_TOKEN repo secret."
+              echo "::error title=Read this before debugging::E404/ENEEDAUTH on a SCOPED package means NOT AUTHENTICATED, not 'package missing'."
+              echo "  Check the package's Trusted Publisher on npmjs.com: owner Yasira82, this repository, workflow file publish.yml."
+              echo "  Check this job still has 'id-token: write' and npm >= 11.5.1."
               echo "  Do NOT go looking for the package or re-check its name."
             fi
             exit 1
           fi
           echo "$OUTPUT"
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
