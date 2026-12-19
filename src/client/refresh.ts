@@ -16,7 +16,10 @@ export const refreshAccessToken = async (
       credentials: 'include',
     });
     if (!res.ok) {
-      if (logoutFn) await logoutFn();
+      // Sign out on a REFUSED refresh only — 401 (C-5, tec-core-backend
+      // REFRESH_ROTATION_DESIGN.md §5.3). A 503, a 5xx, a 429 is temporary: the
+      // session may still be good. The caller gets null and can try again.
+      if (res.status === 401 && logoutFn) await logoutFn();
       refreshQueue.forEach(cb => cb(null));
       refreshQueue = [];
       return null;
@@ -27,7 +30,7 @@ export const refreshAccessToken = async (
     refreshQueue = [];
     return token;
   } catch {
-    if (logoutFn) await logoutFn();
+    // A network failure is not a refusal either: no sign-out (C-5).
     refreshQueue.forEach(cb => cb(null));
     refreshQueue = [];
     return null;
